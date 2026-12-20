@@ -75,6 +75,10 @@ class Plan:
     changes: list = field(default_factory=list)
     sections: list = field(default_factory=list)    # (name, start seconds, start bar)
     length: float = 0.0
+    bars: int = 0                                    # the sections' bars, all together
+    fade: float = 0.0                                # seconds of fade-out at the end
+    markers: list = field(default_factory=list)      # {"name", "asked", "at", "bar", "beat", "accent"}
+    warnings: list = field(default_factory=list)
 
 
 def level_of(x, what="level") -> float:
@@ -333,6 +337,7 @@ class _Builder:
                     self.part(self.track(name, where), part or {}, tl, start, start_b, bars, key,
                               f"{where}, part {name!r}")
                 bar += bars
+        self.plan.bars = bar
 
     def part(self, t: Track, part, tl, start, start_b, bars, key, where):
         bpb = self.clock.beats_per_bar
@@ -476,15 +481,53 @@ class _Builder:
         if L is None:
             return max(last, end_sections) + float(self.score.get("tail", DEFAULT_TAIL))
         if isinstance(L, dict):
+            if "video" in L:
+                from .video import duration
+                return duration(L["video"])
             if "seconds" in L:
                 return float(L["seconds"])
             if "bars" in L:
                 return self.beats(float(L["bars"]) * self.clock.beats_per_bar)
-            raise ValueError("\"length\": {\"seconds\": 42} or {\"bars\": 16}")
+            raise ValueError("\"length\": {\"seconds\": 42}, {\"bars\": 16} or {\"video\": \"clip.mp4\"}")
         if isinstance(L, (int, float)):
             return float(L)
         s = str(L).strip().lower()
         return self.clock.length(L) if not s.endswith("s") or s.endswith("bars") else float(s[:-1])
+
+
+    def markers(self):
+        """moments in the video (a cut, a logo): each lands on the nearest beat (or bar), an accent there plays a
+        kick and a crash on the first kit"""
+        kit = next((t for t in self.plan.tracks.values() if t.drums), None)
+        bpb = self.clock.beats_per_bar
+        for i, m in enumerate(self.score.get("markers") or []):
+            if not isinstance(m, dict) or "at" not in m:
+                raise ValueError(f"marker {i + 1}: write it like {{\"at\": \"12.4s\", \"name\": \"logo\", \"accent\": true}}")
+            asked = self.clock.at(m["at"])
+            snap = str(m.get("snap", "beat")).lower()
+            unit = {"beat": 1.0, "bar": bpb, "half": 0.5, "8th": 0.5, "16th": 0.25, "none": 0.0}.get(snap)
+            if unit is None:
+                raise ValueError(f"marker {i + 1}: snap {snap!r}: use beat, bar, half, 16th or none")
+            beats = asked / self.clock.beat
+            if unit:
+                beats = round(beats / unit) * unit
+            at = beats * self.clock.beat
+            name = str(m.get("name", f"marker {i + 1}"))
+            self.plan.markers.append({"name": name, "asked": round(asked, 3), "at": round(at, 3),
+                                      "bar": int(beats // bpb) + 1, "beat": round(beats % bpb + 1, 3),
+                                      "accent": bool(m.get("accent"))})
+            if m.get("accent"):
+                if kit is None:
+                    self.plan.warnings.append(f"marker {name!r}: an accent needs a kit track; none was played")
+                    continue
+                for d in m.get("hit", ["kick", "crash"]):
+                    self.plan.notes.append(Note(at, 0.25 * self.clock.beat, kit.name, drum_pad(d), 1.0))
+
+    def fade(self):
+        f = self.score.get("fade")
+        if f is None:       # a set length (a video's) ends where the video ends: a short fade-out, not a cut
+            return min(2.0, 0.1 * self.plan.length) if "length" in self.score else 0.0
+        return self.clock.length(f) if isinstance(f, str) else float(f)
 
 
 def plan(score: dict) -> Plan:
@@ -494,6 +537,8 @@ def plan(score: dict) -> Plan:
     b.sections()
     b.automation()
     b.plan.length = b.length()
+    b.markers()
+    b.plan.fade = b.fade()
     b.plan.notes.sort(key=lambda n: (n.at, n.track, n.key))
     b.plan.changes.sort(key=lambda c: c.at)
     return b.plan

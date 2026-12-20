@@ -18,7 +18,7 @@ uv run sloopsynth play hello.wav
 
 `uv tool install .` 會把 `sloopsynth` 指令裝到系統裡（安裝時自動 `make`）。
 
-`uv tool install .` puts the `sloopsynth` command on your PATH (it runs `make` itself).
+`uv tool install .` puts the `sloopsynth` command on your PATH (it runs `make` itself). Python 3.11+. Video features need ffmpeg (`brew install ffmpeg`).
 
 ## 用法 · Usage
 
@@ -27,7 +27,12 @@ sloopsynth sounds              # 194 個原廠音色與鼓組 · every factory s
 sloopsynth sounds PAD          # 篩選 · filter by name, kind or engine
 sloopsynth describe "WARM PAD" # 音色的所有參數：目前的值、範圍、用途 · a sound's parameters [--json]
 sloopsynth check song.json     # 只檢查，不產生聲音 · check a score without rendering [--json]
-sloopsynth render song.json -o song.wav [--sr 48000] [--bits 24] [--midi song.mid] [--json]
+sloopsynth render song.json -o song.wav [--sr 48000] [--bits 24] [--lufs -16|off] [--stems] [--midi song.mid] [--json]
+sloopsynth render song.json -o song.wav --video clip.mp4 --mux clip.mp4   # 跟影片一樣長，並輸出一份配好音樂的影片
+sloopsynth audition "ACID 303" --notes "C2 C3 Eb2 G2" --param filter.cutoff=400 --play   # 試聽一個音色
+sloopsynth analyze song.wav    # 「聽」音檔：響度、峰值、速度、調性、高中低頻比例 · loudness, peaks, tempo, key, bands
+sloopsynth fit song.json --video clip.mp4      # 要多快、要幾小節才剛好等於影片長度 · tempo or bars to fit a video
+sloopsynth mcp                 # MCP 伺服器（給 Claude 用）· MCP server for AI tools
 sloopsynth render song.mid --map "1=bass:BASS GTR,10=drums:ACOUSTIC"   # MIDI 檔直接出聲
 sloopsynth midi song.json -o song.mid          # 樂譜 → MIDI（GarageBand 等）
 sloopsynth from-midi song.mid -o song.json     # MIDI → 樂譜，可再編輯
@@ -92,16 +97,41 @@ sloopsynth play song.wav       # macOS: afplay
 - `length`：`"8bar"`、`"42s"`、`{"seconds": 42}`。沒寫時，音樂結束後多留 2 秒（`"tail"` 可改）。
 - A note is `[start, pitch, length, velocity]`; start `"bar.beat"` or `"12.4s"`; length `"1.5b"`, `"2bar"`, `"0.3s"`; a list of pitches plays them together.
 
+**影片 · video**
+
+- `"length": {"video": "clip.mp4"}`（或 `render --video clip.mp4`）：音樂和影片一樣長（用 ffprobe 讀，`brew install ffmpeg`）。有設定 `length` 時結尾自動淡出（預設 2 秒，`"fade": "4s"` 可改，`0` 不淡出）。
+- `"markers": [{"at": "12.4s", "name": "logo", "accent": true}]`：影片的重點時刻。時間會對到最近的拍（`"snap": "bar" | "beat" | "16th" | "none"`），`accent` 在那裡加大鼓和鈸（`"hit": ["kick", "crash"]` 可改）。結果會列出每個 marker 實際落在幾秒、第幾小節。
+- 輸出：混音預設調到 −16 LUFS、真峰值不超過 −1 dBTP（`--lufs off` 不調）。`--stems` 每條音軌一個 WAV，長度和增益與混音相同，放進剪輯軟體第 0 秒就對齊。音檔旁邊會寫一個 `.render.json`，記錄樂譜、音色、響度和版本，可以重做一樣的結果。`--mux clip.mp4` 另外輸出 `clip.music.mp4`（畫面不重新壓縮，原本的聲音換成音樂）。
+- Video: `"length": {"video": ...}` matches a video's length (with a fade-out); `markers` land on the nearest beat and can add a hit; the mix is set to −16 LUFS / −1 dBTP; `--stems` writes one WAV per track, aligned; `--mux` writes the video with the music; a `.render.json` record sits beside each WAV.
+
 **MIDI**：`render --midi` 或 `midi` 匯出（每條音軌一個 MIDI 軌，鼓在第 10 頻道，段落變成 marker）。讀 MIDI 時每個 MIDI 軌/頻道變一條音軌，音色照 GM 音色號挑最接近的原廠音色，`--map` 可以指定：鍵是頻道（`1`–`16`）、MIDI 軌（`t2`）或軌名，值是 `名稱:音色` 或 `skip`。只讀音符和力度（不讀 pitch bend、CC、延音踏板）。
 MIDI out: one MIDI track per track, drums on channel 10, sections as markers. MIDI in: notes and velocities only; sounds are picked from the GM program, or set with `--map`.
 
 輸出 24-bit WAV，預設 48 kHz（引擎本身是 44.1 kHz，輸出前重新取樣）。 · Output: 24-bit WAV, 48 kHz by default.
 
+## 給 AI 用（MCP）· For AI agents (MCP)
+
+`sloopsynth mcp` 是一個 MCP 伺服器（stdio），工具：`list_sounds`、`describe`、`score_format`、`validate_score`、`render`、`audition`、`analyze`、`fit_to_video`、`export_midi`、`import_midi`。產生的檔案預設放在 `~/Music/sloopsynth`（`--out-dir` 或環境變數 `SLOOPSYNTH_OUT` 可改）。
+
+```sh
+# Claude Code
+claude mcp add sloopsynth -- uv --directory ~/Projects/sloopsynth run sloopsynth mcp
+```
+
+Claude Desktop（`claude_desktop_config.json`）:
+
+```json
+{ "mcpServers": { "sloopsynth": { "command": "uv",
+    "args": ["--directory", "/Users/you/Projects/sloopsynth", "run", "sloopsynth", "mcp"] } } }
+```
+
+`sloopsynth mcp` is an MCP server (stdio) with the tools above; files go to `~/Music/sloopsynth` by default.
+
 ## 進度 · Roadmap
 
 - [x] **M1** 引擎能出聲：C 介面、Python 綁定、CLI、音高與時間測試（`uv run pytest`）。約 120–200 倍即時速度。
 - [x] **M2** 樂譜：段落與重複、和弦名稱展開、鼓格子、具名參數（濾波器、包絡、LFO…）、自動化、MIDI 讀寫
-- [ ] **M3** 給 AI：MCP 伺服器、試聽、聲音分析、影片長度與 hit point、分軌、響度（−16 LUFS）
+- [x] **M3** 給 AI：MCP 伺服器、試聽、聲音分析、影片長度與 marker、分軌、響度（−16 LUFS）
 - [ ] **M4** 本機試聽網頁（選用）
 
 ## 怎麼做的 · How it works
