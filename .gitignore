@@ -1,0 +1,8 @@
+src/sloopsynth/_lib/
+__pycache__/
+.venv/
+*.wav
+!tests/data/*.wav
+dist/
+build/
+.pytest_cache/
