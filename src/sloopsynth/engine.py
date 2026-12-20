@@ -38,6 +38,9 @@ def lib() -> ctypes.CDLL:
         "ss_track_mix": (None, [i, f, f, f, f, f]), "ss_master": (None, [f]),
         "ss_note_on": (None, [i, i, f]), "ss_note_off": (None, [i, i]), "ss_bend": (None, [i, f]),
         "ss_all_off": (None, []), "ss_voices": (i, []), "ss_render": (None, [p, i]),
+        "ss_param_range": (i, [i, i, ctypes.POINTER(i)]), "ss_param_label": (s, [i, i]), "ss_param_format": (i, [i, i]),
+        "ss_param_nchoices": (i, [i, i]), "ss_param_choice": (s, [i, i, i]), "ss_engine_cut": (i, [i]),
+        "ss_engine_res": (i, [i]), "ss_engine_count": (i, []), "ss_track_engine": (i, [i]),
     }
     for name, (res, args) in sig.items():
         fn = getattr(L, name)
@@ -56,6 +59,15 @@ def presets() -> tuple[Preset, ...]:
         out.append(Preset(k, L.ss_preset_name(k).decode(), L.ss_kind_name(L.ss_preset_kind(k)).decode(),
                           L.ss_engine_name(L.ss_preset_engine(k)).decode()))
     return tuple(out)
+
+
+@lru_cache(maxsize=None)
+def engine_index(name: str) -> int:
+    L = lib()
+    for e in range(L.ss_engine_count()):
+        if L.ss_engine_name(e).decode() == name:
+            return e
+    raise ValueError(f"unknown engine {name!r}")
 
 
 def find_preset(name: str) -> Preset:
@@ -87,6 +99,17 @@ class Engine:
     def mix(self, track: int, level=0.7, pan=0.0, reverb=0.0, delay=0.0, chorus=0.0):
         """level 0..1, pan -1 (left) .. 1 (right), sends 0..1. A sound's own sends are replaced only when given."""
         self.L.ss_track_mix(track, level, (pan + 1.0) / 2.0, reverb, delay, chorus)
+
+    def engine_of(self, track: int) -> int:
+        return int(self.L.ss_track_engine(track))
+
+    def set_raw(self, track: int, k: int, v: int):
+        """a parameter (SP_* k) in the engine's own units"""
+        self.L.ss_track_param(track, k, int(v))
+
+    def get_raw(self, track: int, k: int, lo: int, hi: int) -> int:
+        x = float(self.L.ss_track_param_get(track, k))
+        return min(hi, max(lo, lo + int(x * (hi - lo) + 0.5)))
 
     def note_on(self, track: int, note: int, vel: float = 0.8):
         self.L.ss_note_on(track, note, vel)

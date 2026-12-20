@@ -7,6 +7,7 @@
 #include "../vendor/sloop3-fm1/engine/sample.h"
 #include "../vendor/sloop3-fm1/app/presets.h"
 #include "../vendor/sloop3-fm1/app/demo_song.h"
+#include "../vendor/sloop3-fm1/app/engdesc.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -21,7 +22,7 @@ static int16_t fxmem[GB_FX_MEM];
 static int16_t pmem[GB_PUNCH_MEM];
 static uint8_t *bank;
 
-API int ss_version(void) { return 1; }
+API int ss_version(void) { return 2; }
 API int ss_block(void) { return GB_BLOCK; }
 API float ss_rate(void) { return GB_SR; }
 API int ss_tracks(void) { return GB_NTRACK; }
@@ -81,6 +82,25 @@ API int ss_track_param(int t, int k, int v)
     return 0;
 }
 API float ss_track_param_get(int t, int k) { return t >= 0 && t < GB_NTRACK && k >= 0 && k < GB_NPARAM ? S.trk[t].patch.p[k] : -1.0f; }
+/* the parameters as the engine knows them: k < 8 are engine e's own (E0..E7), the rest every engine's (SP_*).
+ * out[0..2] = min, max, default in SLOOP's units; 0 ok */
+API int ss_param_range(int e, int k, int *out)
+{
+    if (e < 0 || e >= gb_nengines || k < 0 || k >= SP_N || !out) return -1;
+    const gb_pd *d = k < 8 ? &gb_engines[e]->ed[k] : &gb_sp[k];
+    out[0] = d->min; out[1] = d->max; out[2] = d->def;
+    return 0;
+}
+/* engine e's E0..E7 as its screen shows them (app/engdesc.c): label, format (PF_*), choices */
+API const char *ss_param_label(int e, int k) { return e >= 0 && e < ENG_N && k >= 0 && k < 8 ? gb_edesc[e].p[k].name : 0; }
+API int ss_param_format(int e, int k) { return e >= 0 && e < ENG_N && k >= 0 && k < 8 ? gb_edesc[e].p[k].fmt : -1; }
+API int ss_param_nchoices(int e, int k) { return e >= 0 && e < ENG_N && k >= 0 && k < 8 && gb_edesc[e].p[k].ch ? gb_edesc[e].p[k].n : 0; }
+API const char *ss_param_choice(int e, int k, int i) { return i >= 0 && i < ss_param_nchoices(e, k) ? gb_edesc[e].p[k].ch[i] : 0; }
+/* which of E0..E7 is engine e's cutoff (or brightness) and its resonance: -1 none */
+API int ss_engine_cut(int e) { return e >= 0 && e < ENG_N ? gb_edesc[e].cut : -1; }
+API int ss_engine_res(int e) { return e >= 0 && e < ENG_N ? gb_edesc[e].res : -1; }
+API int ss_engine_count(void) { return gb_nengines; }
+API int ss_track_engine(int t) { return t >= 0 && t < GB_NTRACK ? S.trk[t].patch.engine : -1; }
 /* level 0..1, pan 0 (left) .. 1 (right), the sends 0..1 */
 API void ss_track_mix(int t, float level, float pan, float rev, float dly, float cho)
 {

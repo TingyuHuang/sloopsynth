@@ -1,0 +1,43 @@
+{
+  "tempo": 110,
+  "meter": "4/4",
+  "key": "C",
+  "tracks": {
+    "keys":  { "sound": "RHODES", "level": "-5dB", "send.reverb": 0.25 },
+    "pad":   { "sound": "WARM PAD", "level": "-12dB", "amp.attack": 400, "amp.release": 1500, "send.reverb": 0.4 },
+    "bass":  { "sound": "BASS GTR", "level": "-3dB" },
+    "bell":  { "sound": "MUSIC BOX", "level": "-11dB", "pan": 0.3, "send.delay": 0.3 },
+    "drums": { "kit": "ACOUSTIC", "level": "-3dB" }
+  },
+  "sections": [
+    { "name": "intro", "bars": 4, "chords": "C Am F G7",
+      "parts": {
+        "pad":  { "style": "block", "octave": 4 },
+        "bell": { "style": "arp", "octave": 5, "rhythm": "x.x.x.x.", "arp": "updown" },
+        "drums": { "pattern": "hat: ..x...x. kick: x.......", "velocity": 0.7 }
+      } },
+    { "name": "A", "chords": "1 57 6m 4 | 1 6m 4 57", "repeat": 2,
+      "parts": {
+        "keys":  { "style": "block", "rhythm": "x--x--x-" },
+        "pad":   { "style": "block" },
+        "bass":  { "style": "root5", "rhythm": "x--x--x-" },
+        "drums": { "pattern": { "kick": "x.....x.|x.....x.", "snare": "....x.......x...", "hat": "x.x.x.x.x.x.x.x." } }
+      } },
+    { "name": "bridge", "chords": "F G7 Em Am | F G7 Dm G7",
+      "parts": {
+        "keys":  { "style": "strum", "rhythm": "x---x---" },
+        "bass":  { "style": "octave", "rhythm": "x.x.x.x." },
+        "bell":  { "style": "arp", "octave": 5, "rhythm": "xxxxxxxx", "arp_octaves": 2 },
+        "drums": { "pattern": "kick: x...x...x...x... snare: ....x.......x... open: ..x...x...x...x." }
+      } },
+    { "use": "A", "repeat": 1 },
+    { "name": "outro", "bars": 2, "chords": "C",
+      "parts": {
+        "keys": { "style": "block" }, "pad": { "style": "block" }, "bass": { "style": "root" },
+        "drums": { "pattern": "kick: x....... crash: x.......|kick: ........" }
+      } }
+  ],
+  "automation": [
+    { "path": "track.pad.filter.cutoff", "from": "1.1", "to": "5.1", "values": [300, 4000] }
+  ]
+}

@@ -25,36 +25,82 @@ uv run sloopsynth play hello.wav
 ```sh
 sloopsynth sounds              # 194 個原廠音色與鼓組 · every factory sound and kit
 sloopsynth sounds PAD          # 篩選 · filter by name, kind or engine
-sloopsynth render song.json -o song.wav [--sr 48000] [--bits 24] [--json]
+sloopsynth describe "WARM PAD" # 音色的所有參數：目前的值、範圍、用途 · a sound's parameters [--json]
+sloopsynth check song.json     # 只檢查，不產生聲音 · check a score without rendering [--json]
+sloopsynth render song.json -o song.wav [--sr 48000] [--bits 24] [--midi song.mid] [--json]
+sloopsynth render song.mid --map "1=bass:BASS GTR,10=drums:ACOUSTIC"   # MIDI 檔直接出聲
+sloopsynth midi song.json -o song.mid          # 樂譜 → MIDI（GarageBand 等）
+sloopsynth from-midi song.mid -o song.json     # MIDI → 樂譜，可再編輯
 sloopsynth play song.wav       # macOS: afplay
 ```
 
-## 樂譜 · Score (v0.1)
+## 樂譜 · Score (v0.2)
+
+完整範例 · full example: [`examples/sections.json`](examples/sections.json)
 
 ```json
 {
-  "tempo": 100, "meter": "4/4", "length": "8bar",
+  "tempo": 110, "meter": "4/4", "key": "C",
   "tracks": {
-    "bass":  { "sound": "BASS GTR", "level": 0.8, "notes": [["1.1", "C2", "1.5b"], ["1.3", "C3", "1b", 0.9]] },
-    "keys":  { "sound": "RHODES", "reverb": 0.3, "notes": [["1.1", "E4", "2b"], ["1.1", "G4", "2b"]] },
-    "drums": { "sound": "ACOUSTIC", "notes": [["1.1", "kick"], ["1.3", "snare"], ["1.2", "hat"]] }
-  }
+    "keys":  { "sound": "RHODES", "level": "-5dB", "send.reverb": 0.25 },
+    "pad":   { "sound": "WARM PAD", "amp.attack": 400, "amp.release": "1.5s", "filter.cutoff": 900 },
+    "bass":  { "sound": "BASS GTR" },
+    "drums": { "kit": "ACOUSTIC" }
+  },
+  "sections": [
+    { "name": "A", "chords": "1 57 6m 4 | 1 6m 4 57", "repeat": 2,
+      "parts": {
+        "keys":  { "style": "block", "rhythm": "x--x--x-" },
+        "pad":   { "style": "block" },
+        "bass":  { "style": "root5", "rhythm": "x--x--x-" },
+        "drums": { "pattern": "kick: x.....x. snare: ....x... hat: x.x.x.x." }
+      } },
+    { "name": "B", "chords": "F G7 Em Am", "parts": { "keys": { "style": "arp", "rhythm": "xxxxxxxx" } } },
+    { "use": "A" }
+  ],
+  "automation": [ { "path": "track.pad.filter.cutoff", "from": "1.1", "to": "9.1", "values": [300, 4000] } ]
 }
 ```
 
-- 音符 `[開始, 音高, 長度, 力度]`。開始：`"小節.拍"`（`"1.1"` 是開頭，`"3.2.5"` 是第 3 小節第 2.5 拍）或秒數 `"12.4s"`。長度：`"1.5b"` 拍、`"2bar"` 小節、`"0.3s"` 秒。力度 0–1（或 1–127），預設 0.8。
-- A note is `[start, pitch, length, velocity]`. Start: `"bar.beat"` (`"1.1"` is the top, `"3.2.5"` = bar 3, beat 2.5) or seconds `"12.4s"`. Length: `"1.5b"` beats, `"2bar"` bars, `"0.3s"` seconds. Velocity 0–1 (or 1–127), default 0.8.
-- 音高 `C4` = 60（中央 C）、`F#2`、`Bb3`，或 MIDI 號碼。鼓：`kick snare hat open pedal clap rim crash ride tom-l tom-h shake conga bell`，或 General MIDI 鼓號（36 = kick）。
-- Pitch `C4` = 60 (middle C), `F#2`, `Bb3`, or a MIDI number. Drums: the names above or General MIDI drum notes.
-- 音軌最多 8 條。`level` 0–1、`pan` −1 到 1、`reverb` / `delay` / `chorus` 傳送量 0–1。沒寫 `length` 時，音樂結束後多留 2 秒。
-- Up to 8 tracks. `level` 0–1, `pan` −1..1, sends `reverb` / `delay` / `chorus` 0–1. Without `length`, 2 s are added after the last note.
-- 輸出 24-bit WAV，預設 48 kHz（引擎本身是 44.1 kHz，輸出前重新取樣）。
-- Output: 24-bit WAV, 48 kHz by default (the engine runs at 44.1 kHz and is resampled).
+**音軌 · tracks**（最多 8 條 · up to 8）
+
+- `sound`（或鼓組用 `kit`）：原廠音色名稱，見 `sloopsynth sounds`。
+- `level`：`0.7`（預設）這種倍數，或分貝 `"-6dB"` / `-6`。`pan` −1（左）到 1（右）。`send.reverb` / `send.delay` / `send.chorus` 0–1。
+- `octave` / `transpose`：整條音軌移八度、移半音。
+- 其他鍵都是**具名參數**，用真實單位：`amp.attack: 400`（ms，也可寫 `"1.2s"`）、`filter.cutoff: 800`（Hz）、`voice.mode: "mono"`、`lfo.pitch: 0.2`。`sloopsynth describe <音色>` 列出那個音色的全部參數、目前的值和範圍。超出範圍會報錯，並說明允許的範圍，不會偷偷夾住。
+- `notes`：從歌曲開頭算的音符 `[開始, 音高, 長度?, 力度?]`。
+- A track: `sound` (or `kit`), `level` (gain like `0.7`, or `"-6dB"`), `pan`, `send.*`, `octave`, `transpose`, `notes`, and any **named parameter** in real units (`describe` lists them with their ranges; out of range is an error, never clamped).
+
+**段落 · sections**（照順序播放 · played in order）
+
+- `chords`：一小節一個和弦，`|` 只是分隔好讀。一小節兩個和弦寫 `[Am F]` 或 `Am,F`；`.` 延續前一個和弦一小節，`%` 重複前一小節，`N.C.` 無和弦。和弦行比段落短時會重複。
+- 和弦名稱：`C G7 Am F/A Bbmaj7 Dm7b5 Csus4 Cadd9 ...`；有 `key` 時也可以寫級數：`1 5 6m 4`、`57`（5 級加七度 = G7）、`5⁷`、`b7`、`4/6`（轉位）。小調 `"key": "Am"` 用自然小音階的級數。
+- `bars`：小節數（沒寫就用和弦數）。`repeat`：重複次數。`{"use": "A"}` 再播一次前面的段落 A。
+- `parts`：每條音軌在這段做什麼，可以混用：
+  - `style`：`block`（柱狀和弦，會自動選最近的轉位）、`strum`（刷弦，`"strum": "20ms"`）、`arp`（琶音，`"arp": "up" | "down" | "updown" | "random"`、`"arp_octaves": 2`）、`root`（根音）、`root5`（根音、五度交替）、`octave`（根音、高八度交替）。`octave` 選音域（和弦預設 4，貝斯預設 2），`spread: true` 開放式排列。
+  - `rhythm`：節奏格子，一小節一格串。`x` 打、`X` 重音、`o` 輕音、`-` 延長前一個音、`.` 休止；`|` 分隔小節。有空格時以空格分步（`"1 . 3 ."`）。沒寫 `rhythm` 時每個和弦彈一次並延長到下一個和弦。
+  - `pattern`（鼓）：`"kick: x...x... snare: ....x..."` 或 `{"kick": "x...x...", "hat": "x.x.x.x."}`。
+  - `notes`：從段落開頭算的音符。`velocity`：整段的力度倍數。`swing`：0–0.5，把每個偶數步往後推。`params`：段落開始時改的參數。
+- Sections play in order. `chords` gives one chord per bar (`[Am F]` splits a bar, `.` holds, `%` repeats a bar); with a `key`, scale degrees work (`1 5 6m 4`, `57` = 5 with a 7th). Each part can play the chords with a `style` (block strum arp root root5 octave) to a `rhythm` grid (`x` hit, `X` accent, `o` ghost, `-` hold, `.` rest, `|` next bar), a drum `pattern`, or its own `notes` (from the section's start).
+
+**自動化 · automation**：`{"path": "track.<名>.<參數>", "from": "1.1", "to": "9.1", "values": [起, 迄, ...]}`，也能用在 `level`、`pan`、`send.*`。時間和頻率類參數照對數變化（聽起來平均）。
+
+**音符與時間 · notes and time**
+
+- 音符 `[開始, 音高, 長度, 力度]`。開始：`"小節.拍"`（`"1.1"` 是開頭，`"3.2.5"` 是第 3 小節第 2.5 拍）或秒數 `"12.4s"`。長度：`"1.5b"` 拍、`"2bar"` 小節、`"0.3s"` 秒。力度 0–1（或 1–127），預設 0.8。音高寫成 `["C4", "E4", "G4"]` 就是同時彈的和弦。
+- 音高 `C4` = 60（中央 C）、`F#2`、`Bb3`，或 MIDI 號碼。鼓：`kick kick2 snare clap hat open pedal rim snr2 tom-l tom-h crash ride shake conga bell`，或 General MIDI 鼓號（36 = kick）。
+- `length`：`"8bar"`、`"42s"`、`{"seconds": 42}`。沒寫時，音樂結束後多留 2 秒（`"tail"` 可改）。
+- A note is `[start, pitch, length, velocity]`; start `"bar.beat"` or `"12.4s"`; length `"1.5b"`, `"2bar"`, `"0.3s"`; a list of pitches plays them together.
+
+**MIDI**：`render --midi` 或 `midi` 匯出（每條音軌一個 MIDI 軌，鼓在第 10 頻道，段落變成 marker）。讀 MIDI 時每個 MIDI 軌/頻道變一條音軌，音色照 GM 音色號挑最接近的原廠音色，`--map` 可以指定：鍵是頻道（`1`–`16`）、MIDI 軌（`t2`）或軌名，值是 `名稱:音色` 或 `skip`。只讀音符和力度（不讀 pitch bend、CC、延音踏板）。
+MIDI out: one MIDI track per track, drums on channel 10, sections as markers. MIDI in: notes and velocities only; sounds are picked from the GM program, or set with `--map`.
+
+輸出 24-bit WAV，預設 48 kHz（引擎本身是 44.1 kHz，輸出前重新取樣）。 · Output: 24-bit WAV, 48 kHz by default.
 
 ## 進度 · Roadmap
 
 - [x] **M1** 引擎能出聲：C 介面、Python 綁定、CLI、音高與時間測試（`uv run pytest`）。約 120–200 倍即時速度。
-- [ ] **M2** 樂譜：段落與重複、和弦名稱展開、鼓格子、具名參數（濾波器、包絡、LFO…）、MIDI 讀寫
+- [x] **M2** 樂譜：段落與重複、和弦名稱展開、鼓格子、具名參數（濾波器、包絡、LFO…）、自動化、MIDI 讀寫
 - [ ] **M3** 給 AI：MCP 伺服器、試聽、聲音分析、影片長度與 hit point、分軌、響度（−16 LUFS）
 - [ ] **M4** 本機試聽網頁（選用）
 

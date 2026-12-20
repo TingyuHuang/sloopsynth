@@ -3,7 +3,7 @@
 U = vendor/sloop3-fm1
 ENGINE = $(addprefix $(U)/engine/,sound.c fx.c master.c common.c va.c drum.c drumkits.c fm.c lofi.c pd.c wheel.c noise.c \
   voice.c trio.c phys.c fm6.c fm6_patches.c sample.c grain.c slice.c slice_scan.c trackfx.c texture.c engines.c)
-SRC = csrc/sloopsynth.c $(U)/app/presets.c $(U)/app/preset_data.c $(U)/app/demo_song.c $(ENGINE)
+SRC = csrc/sloopsynth.c $(U)/app/presets.c $(U)/app/preset_data.c $(U)/app/demo_song.c $(U)/app/engdesc.c $(ENGINE)
 PKG = src/sloopsynth/_lib
 ifeq ($(shell uname -s),Darwin)
   LIB = $(PKG)/libsloopsynth.dylib
