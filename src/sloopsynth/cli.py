@@ -7,14 +7,11 @@ import json
 import platform
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from . import __version__
-from .audio import peak_db, resample, write_wav
 from .engine import Engine, engine_index, find_preset, presets
 from .params import params_for
-from .render import render
 from .score import plan
 
 
@@ -37,23 +34,66 @@ def cmd_sounds(a):
         print(f"{p.name:12} {p.kind:6} {p.engine}")
 
 
+def _lufs(v):
+    return None if str(v).lower() in ("off", "none", "no") else float(v)
+
+
 def cmd_render(a):
+    from .export import export
     score = load_score(a.score, a.map)
-    t0 = time.perf_counter()
-    r = render(score)
-    if a.midi:
-        from .midi import write_midi
-        write_midi(r.plan, a.midi)
-    took = time.perf_counter() - t0
-    x = resample(r.audio, r.rate, a.sr)
+    if a.video and "length" not in score:
+        score = dict(score, length={"video": a.video})
     out = Path(a.out or Path(a.score).with_suffix(".wav"))
-    write_wav(out, x, a.sr, a.bits)
-    secs = len(x) / a.sr
-    info = {"wav": str(out), "seconds": round(secs, 3), "rate": a.sr, "bits": a.bits, "notes": r.notes,
-            "peak_dbfs": round(peak_db(x), 2), "tracks": r.sounds, "render_seconds": round(took, 3),
-            "speed": round(secs / took, 1) if took > 0 else None}
-    print(json.dumps(info, ensure_ascii=False) if a.json else
-          f"{out}: {secs:.2f} s, {r.notes} notes, peak {info['peak_dbfs']} dBFS, rendered {info['speed']}x real time")
+    info = export(score, out, a.sr, a.bits, _lufs(a.lufs), a.stems, a.midi, a.mux, source=str(a.score))
+    if a.json:
+        print(json.dumps(info, ensure_ascii=False))
+        return
+    print(f"{info['wav']}: {info['seconds']:.2f} s, {info['notes']} notes, {info['lufs']} LUFS, "
+          f"true peak {info['true_peak_dbtp']} dBTP, rendered {info['speed']}x real time")
+    for k in ("stems", "midi", "video"):
+        if k in info:
+            print(f"  {k}: " + (", ".join(v["wav"] for v in info[k].values()) if k == "stems" else info[k]))
+    for m in info["markers"]:
+        print(f"  marker {m['name']!r}: {m['asked']} s → {m['at']} s (bar {m['bar']} beat {m['beat']})")
+    for w in info["warnings"]:
+        print(f"  warning: {w}")
+
+
+def cmd_audition(a):
+    from .export import export
+    from .tools import audition_score
+    params = dict(kv.split("=", 1) for kv in a.param or [])
+    out = Path(a.out or f"audition-{a.sound.replace(' ', '_').lower()}.wav")
+    info = export(audition_score(a.sound, a.notes, params), out, lufs=-18.0)
+    print(json.dumps(info, ensure_ascii=False) if a.json else f"{info['wav']}: {info['seconds']:.2f} s")
+    if a.play:
+        cmd_play(argparse.Namespace(wav=str(out)))
+
+
+def cmd_analyze(a):
+    from .analyze import analyze
+    r = analyze(a.wav)
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False))
+        return
+    per = r.pop("loudness_per_second")
+    for k, v in r.items():
+        print(f"{k:22} {v}")
+    print(f"{'loudness_per_second':22} " + " ".join("-" if v is None else f"{v:.0f}" for v in per))
+
+
+def cmd_fit(a):
+    from .tools import fit
+    from .video import duration
+    if not (a.seconds or a.video):
+        raise ValueError("give --seconds or --video")
+    r = fit(load_score(a.score), a.seconds or duration(a.video))
+    print(json.dumps(r, ensure_ascii=False) if a.json else "\n".join(f"{k:22} {v}" for k, v in r.items()))
+
+
+def cmd_mcp(a):
+    from .mcp_server import main as serve
+    serve(a.out_dir)
 
 
 def cmd_describe(a):
@@ -119,6 +159,10 @@ def main(argv=None):
     r.add_argument("--bits", type=int, default=24, choices=(16, 24))
     r.add_argument("--json", action="store_true", help="print the result as JSON")
     r.add_argument("--midi", help="also write the notes as a MIDI file")
+    r.add_argument("--lufs", default="-16", help="loudness of the mix (default -16; 'off' leaves it as it comes)")
+    r.add_argument("--stems", action="store_true", help="also one WAV per track, the same length and gain")
+    r.add_argument("--video", help="a video: the music lasts as long (when the score sets no length)")
+    r.add_argument("--mux", help="a video: also write a copy of it with the music as its sound")
     r.add_argument("--map", help="for a MIDI file: its parts' sounds, e.g. \"1=bass:BASS GTR,10=drums:ACOUSTIC,3=skip\"")
     r.set_defaults(fn=cmd_render)
     d = sub.add_parser("describe", help="a sound's named parameters: value, range, what each does")
@@ -139,6 +183,27 @@ def main(argv=None):
     f.add_argument("-o", "--out")
     f.add_argument("--map", help="its parts' sounds, e.g. \"1=bass:BASS GTR,10=drums:ACOUSTIC,3=skip\"")
     f.set_defaults(fn=cmd_from_midi)
+    au = sub.add_parser("audition", help="a few seconds of one sound (a phrase, your notes, or a chord)")
+    au.add_argument("sound")
+    au.add_argument("--notes", help="'C4 E4 G4' in turn, '[C4 E4 G4]' together, or chords 'Am7 Fmaj7'")
+    au.add_argument("--param", action="append", help="a named parameter, e.g. --param filter.cutoff=800")
+    au.add_argument("-o", "--out")
+    au.add_argument("--play", action="store_true")
+    au.add_argument("--json", action="store_true")
+    au.set_defaults(fn=cmd_audition)
+    an = sub.add_parser("analyze", help="listen to a WAV: loudness, peaks, tempo, key, energy bands")
+    an.add_argument("wav")
+    an.add_argument("--json", action="store_true")
+    an.set_defaults(fn=cmd_analyze)
+    fi = sub.add_parser("fit", help="how to make a score last as long as a video")
+    fi.add_argument("score")
+    fi.add_argument("--seconds", type=float)
+    fi.add_argument("--video")
+    fi.add_argument("--json", action="store_true")
+    fi.set_defaults(fn=cmd_fit)
+    mc = sub.add_parser("mcp", help="run as an MCP server (stdio) for Claude and other AI tools")
+    mc.add_argument("--out-dir", help="where rendered files go (default ~/Music/sloopsynth)")
+    mc.set_defaults(fn=cmd_mcp)
     p = sub.add_parser("play", help="play a WAV file (afplay on a Mac)")
     p.add_argument("wav")
     p.set_defaults(fn=cmd_play)

@@ -24,8 +24,9 @@ class Result:
     plan: Plan | None = None
 
 
-def render(score) -> Result:
-    """a score (dict) or a Plan → audio"""
+def render(score, only: str | None = None) -> Result:
+    """a score (dict) or a Plan → audio; only=<track name> plays that track alone (a stem: the shared
+    reverb, delay and chorus carry only its sound)"""
     p = score if isinstance(score, Plan) else plan(score)
     eng = Engine(bpm=p.tempo)
     mix = {}
@@ -45,6 +46,8 @@ def render(score) -> Result:
     for c in p.changes:
         ev.append((c.at, 0, c))
     for n in p.notes:
+        if only is not None and n.track != only:
+            continue
         ev.append((n.at, 2, n))
         ev.append((n.at + n.length, 1, n))
     ev.sort(key=lambda e: (e[0], e[1]))
@@ -87,4 +90,5 @@ def render(score) -> Result:
         b = nxt
     audio = np.concatenate(chunks) if chunks else np.zeros((0, 2), np.float32)
     return Result(audio[: int(round(total * eng.rate))], eng.rate, {n: t.index for n, t in p.tracks.items()},
-                  {n: t.sound for n, t in p.tracks.items()}, len(p.notes), p)
+                  {n: t.sound for n, t in p.tracks.items()},
+                  sum(1 for n in p.notes if only is None or n.track == only), p)
